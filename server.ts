@@ -1,4 +1,5 @@
 import express, { Request, Response } from "express";
+import http from "http";
 import path from "path";
 import dotenv from "dotenv";
 import { GoogleGenAI, Type } from "@google/genai";
@@ -275,16 +276,29 @@ app.post("/api/session/input", conversationalRateLimiter, async (req: Request, r
           responseSchema: {
             type: Type.OBJECT,
             properties: {
-              intent: { type: Type.STRING },
+              intent: {
+                type: Type.STRING,
+                description:
+                  "One of: REQUEST_BOOKING, PROVIDE_INFORMATION, CONFIRM, REJECT, CHITCHAT, OTHER",
+              },
               confidence: { type: Type.NUMBER },
               facts: {
                 type: Type.OBJECT,
                 properties: {
-                  date: { type: Type.STRING },
-                  time: { type: Type.STRING },
-                  party_size: { type: Type.INTEGER },
-                  name: { type: Type.STRING },
-                  phone: { type: Type.STRING },
+                  date: {
+                    type: Type.STRING,
+                    description: "Reservation date strictly as YYYY-MM-DD (no time or timezone).",
+                  },
+                  time: {
+                    type: Type.STRING,
+                    description: "Reservation time strictly as 24-hour HH:MM (e.g. 19:00, no seconds or Z).",
+                  },
+                  party_size: {
+                    type: Type.INTEGER,
+                    description: "Number of guests as an integer (e.g. 'for 4' -> 4).",
+                  },
+                  name: { type: Type.STRING, description: "Guest name." },
+                  phone: { type: Type.STRING, description: "Guest phone number." },
                 },
               },
               reasoning: { type: Type.STRING },
@@ -299,12 +313,27 @@ app.post("/api/session/input", conversationalRateLimiter, async (req: Request, r
       intent = parsed.intent || "OTHER";
       confidence = typeof parsed.confidence === "number" ? parsed.confidence : 0.98;
 
-      if (parsed.facts) {
-        Object.keys(parsed.facts).forEach((k) => {
-          if (parsed.facts[k] !== null && parsed.facts[k] !== undefined) {
-            (extractedFacts as any)[k] = parsed.facts[k];
+      if (parsed.facts && typeof parsed.facts === "object") {
+        if (typeof parsed.facts.date === "string" && parsed.facts.date.trim()) {
+          const dateMatch = parsed.facts.date.match(/\d{4}-\d{2}-\d{2}/);
+          if (dateMatch) extractedFacts.date = dateMatch[0];
+        }
+        if (typeof parsed.facts.time === "string" && parsed.facts.time.trim()) {
+          const timeMatch = parsed.facts.time.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
+          if (timeMatch) {
+            extractedFacts.time = `${timeMatch[1].padStart(2, "0")}:${timeMatch[2]}`;
           }
-        });
+        }
+        if (parsed.facts.party_size !== null && parsed.facts.party_size !== undefined) {
+          const ps = Number(parsed.facts.party_size);
+          if (Number.isInteger(ps)) extractedFacts.party_size = ps;
+        }
+        if (typeof parsed.facts.name === "string" && parsed.facts.name.trim()) {
+          extractedFacts.name = parsed.facts.name.trim();
+        }
+        if (typeof parsed.facts.phone === "string" && parsed.facts.phone.trim()) {
+          extractedFacts.phone = parsed.facts.phone.trim();
+        }
       }
       isSimulated = false;
 
@@ -639,15 +668,86 @@ app.post("/api/session/replay", (req: Request, res: Response) => {
 
 // --- Server Lifecycle & Vite Middleware Integration ---
 
-let serverInstance: any = null;
+let serverInstance: http.Server | null = null;
 
 async function startServer() {
+  const httpServer = http.createServer(app);
+
   if (process.env.NODE_ENV !== "production") {
     const { createServer: createViteServer } = await import("vite");
+    const disableHmr = process.env.DISABLE_HMR === "true";
+
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: disableHmr ? false : { server: httpServer },
+        ws: disableHmr ? false : undefined,
+      },
+      plugins: disableHmr
+        ? [
+            {
+              name: "disable-hmr-client-ws",
+              enforce: "post",
+              transform(code: string, id: string) {
+                if (id.includes("vite/dist/client/client.mjs")) {
+                  return code.replace(
+                    "transport.connect(createHMRHandler(handleMessage));",
+                    "/* HMR WebSocket disabled via DISABLE_HMR=true */"
+                  );
+                }
+              },
+            },
+          ]
+        : [],
       appType: "spa",
     });
+
+    if (disableHmr) {
+      // Vite serves /@vite/client pre-bundled in some paths; strip the eager WS connect call at response time too
+      app.get("/@vite/client", (_req, res, next) => {
+        const origSend = res.send.bind(res);
+        const origEnd = res.end.bind(res);
+        const chunks: Buffer[] = [];
+        const origWrite = res.write.bind(res);
+
+        res.write = ((chunk: any, ...args: any[]) => {
+          if (chunk) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+          return true;
+        }) as typeof res.write;
+
+        res.send = ((body: any) => {
+          if (typeof body === "string") {
+            return origSend(
+              body.replace(
+                "transport.connect(createHMRHandler(handleMessage));",
+                "/* HMR WebSocket disabled via DISABLE_HMR=true */"
+              )
+            );
+          }
+          return origSend(body);
+        }) as typeof res.send;
+
+        res.end = ((chunk?: any, ...args: any[]) => {
+          if (chunk) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+          res.write = origWrite;
+          res.end = origEnd;
+          if (chunks.length > 0) {
+            const rewritten = Buffer.concat(chunks)
+              .toString("utf-8")
+              .replace(
+                "transport.connect(createHMRHandler(handleMessage));",
+                "/* HMR WebSocket disabled via DISABLE_HMR=true */"
+              );
+            res.setHeader("Content-Length", Buffer.byteLength(rewritten));
+            return origEnd(rewritten, ...args);
+          }
+          return origEnd(...args);
+        }) as typeof res.end;
+
+        next();
+      });
+    }
+
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), "dist");
@@ -657,7 +757,7 @@ async function startServer() {
     });
   }
 
-  serverInstance = app.listen(PORT, "0.0.0.0", () => {
+  serverInstance = httpServer.listen(PORT, "0.0.0.0", () => {
     Logger.info(`Intent Runtime listening on http://localhost:${PORT}`);
   });
 }
