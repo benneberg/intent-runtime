@@ -1,16 +1,33 @@
 import { Request, Response, NextFunction } from "express";
+import { timingSafeEqual } from "crypto";
 import { Logger } from "./logger.js";
 
-export function adminAuthMiddleware(req: Request, res: Response, next: NextFunction) {
-  const adminKey = process.env.ADMIN_API_KEY;
+function safeCompare(a: string, b: string): boolean {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
+}
 
-  // If no admin key is configured, allow requests in development mode
-  if (!adminKey || adminKey.trim() === "") {
+export function adminAuthMiddleware(req: Request, res: Response, next: NextFunction) {
+  const adminKey = process.env.ADMIN_API_KEY?.trim();
+
+  if (!adminKey) {
+    if (process.env.NODE_ENV === "production") {
+      Logger.error("Administrative endpoint blocked: ADMIN_API_KEY is not configured in production", {
+        path: req.path,
+        method: req.method,
+      });
+      return res.status(503).json({
+        error: "Service Unavailable",
+        message: "ADMIN_API_KEY must be configured to enable administrative endpoints in production.",
+      });
+    }
     return next();
   }
 
   const authHeader = req.headers["authorization"];
-  const customHeader = req.headers["x-admin-key"] as string;
+  const customHeader = req.headers["x-admin-key"] as string | undefined;
 
   let providedKey: string | null = null;
   if (authHeader && authHeader.startsWith("Bearer ")) {
@@ -19,7 +36,7 @@ export function adminAuthMiddleware(req: Request, res: Response, next: NextFunct
     providedKey = customHeader.trim();
   }
 
-  if (!providedKey || providedKey !== adminKey.trim()) {
+  if (!providedKey || !safeCompare(providedKey, adminKey)) {
     Logger.warn("Unauthorized administrative endpoint access attempt", {
       path: req.path,
       method: req.method,

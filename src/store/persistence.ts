@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import {
@@ -108,11 +109,7 @@ export class PersistenceStore {
   }
 
   generateUUID(): string {
-    return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-      const r = (Math.random() * 16) | 0;
-      const v = c === "x" ? r : (r & 0x3) | 0x8;
-      return v.toString(16);
-    });
+    return crypto.randomUUID();
   }
 
   private scheduleSave() {
@@ -122,14 +119,22 @@ export class PersistenceStore {
     this.saveDebounceTimer = setTimeout(() => {
       this.flushSync();
     }, 500);
+    this.saveDebounceTimer.unref();
   }
 
   flushSync() {
+    const tmpPath = `${this.filePath}.tmp`;
     try {
-      fs.writeFileSync(this.filePath, JSON.stringify(this.state, null, 2), "utf-8");
+      fs.writeFileSync(tmpPath, JSON.stringify(this.state, null, 2), "utf-8");
+      fs.renameSync(tmpPath, this.filePath);
       Logger.debug("State saved to disk successfully", { filePath: this.filePath });
     } catch (err) {
       Logger.error("Failed to write persistence file to disk", { error: String(err) });
+      try {
+        if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+      } catch {
+        // Ignore cleanup failure
+      }
     }
   }
 
@@ -293,8 +298,12 @@ export class PersistenceStore {
       has_more: offset + limit < sortedEvents.length,
     };
 
+    const sortedSessions = [...this.state.sessions].sort((a, b) =>
+      (b.updated_at || "").localeCompare(a.updated_at || "")
+    );
+
     return {
-      sessions: this.state.sessions,
+      sessions: sortedSessions,
       events: paginatedEvents,
       telemetry: sortedTelemetry.slice(0, 100),
       actionQueue: sortedActions.slice(0, 100),

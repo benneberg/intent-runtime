@@ -14,7 +14,7 @@ We actively provide security patches for the following versions of **Intent Runt
 The Intent Runtime team takes security seriously. If you discover a security vulnerability in this project:
 
 1. **Do NOT disclose the issue publicly** (such as in GitHub issues, pull requests, or public forums).
-2. **Privately report the vulnerability** by opening a [GitHub Security Advisory](https://github.com/intent-runtime/intent-runtime/security/advisories) or emailing the maintainers directly.
+2. **Privately report the vulnerability** by opening a [GitHub Security Advisory](https://github.com/benneberg/intent-runtime/security/advisories) or emailing the maintainers directly.
 3. Please include in your report:
    - A description of the vulnerability and its potential impact.
    - Step-by-step reproduction steps or a minimal proof of concept (PoC).

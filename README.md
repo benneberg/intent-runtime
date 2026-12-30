@@ -1,174 +1,182 @@
 # Intent Runtime
 
-> A deterministic state machine execution kernel, continuous fact reconciliation engine, and visual telemetry dashboard for conversational AI receptionists.
+> A deterministic state machine execution kernel, continuous fact reconciliation engine, and interactive monitoring dashboard for conversational AI receptionists.
 
 [![CI](https://github.com/benneberg/intent-runtime/actions/workflows/ci.yml/badge.svg)](https://github.com/benneberg/intent-runtime/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.8-blue.svg)](https://www.typescriptlang.org/)
-[![Node.js](https://img.shields.io/badge/Node.js-%3E%3D18.0.0-green.svg)](https://nodejs.org/)
+[![Docker Build](https://github.com/benneberg/intent-runtime/actions/workflows/docker.yml/badge.svg)](https://github.com/benneberg/intent-runtime/actions/workflows/docker.yml)
+[![Security Audit](https://github.com/benneberg/intent-runtime/actions/workflows/security.yml/badge.svg)](https://github.com/benneberg/intent-runtime/actions/workflows/security.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
+[![Node.js](https://img.shields.io/badge/Node.js-20%2B-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![Vitest](https://img.shields.io/badge/Tested_with-Vitest-6E9F18?logo=vitest&logoColor=white)](https://vitest.dev/)
 
 ---
 
-A deterministic execution runtime for conversational booking workflows.
+**Intent Runtime** turns natural-language booking requests into structured facts, advances an explicit state machine, persists session state and events, and queues asynchronous side effects.
 
-**Intent Runtime** turns conversational input into structured booking facts, evaluates a deterministic workflow, persists session state and events, and dispatches asynchronous actions.
+Its core invariant:
 
-The key architectural principle is:
+> **Language models may propose intents and facts, but deterministic runtime code remains authoritative for workflow state and side effects.**
 
-> **LLM output may provide intent and facts, but deterministic runtime code remains authoritative for workflow state and side effects.**
+---
 
-## What it does
+## Key Features
 
-- **Deterministic workflow** — Moves sessions through an explicit booking state machine instead of allowing an LLM to decide workflow transitions.
-- **Fact extraction and reconciliation** — Extracts booking information such as date, time, party size, name, and phone, then merges it with the current session facts.
-- **LLM with deterministic fallback** — Uses Gemini for natural-language interpretation when configured, with deterministic heuristic parsing available without an API key.
-- **Persistent sessions** — Stores session state, events, and queued actions using the runtime persistence layer.
-- **Event history and replay** — Records runtime events and supports replaying session history through the deterministic workflow.
-- **Asynchronous actions** — Processes external side effects through a background action worker with retries and failed-job handling.
-- **Protected administration** — Provides authenticated administrative operations for fact overrides and session resets.
-- **Visual dashboard** — Includes a browser-based interface for interacting with sessions and inspecting runtime behavior.
+- **Deterministic State Machine** — Advances sessions through explicit states (`idle` → `awaiting_date` → `awaiting_time` → `awaiting_contact_information` → `awaiting_confirmation` → `completed`), skipping steps whenever required facts are already present.
+- **Fact Extraction & Reconciliation** — Merges newly extracted booking details (`date`, `time`, `party_size`, `name`, `phone`) with existing session facts and rejects invalid values (`party_size <= 0`).
+- **LLM with Heuristic Fallback** — Uses the Gemini API (`@google/genai`) when `GEMINI_API_KEY` is configured and falls back cleanly to a deterministic rule-based parser when offline or unconfigured.
+- **Event Ledger & Replay Audit** — Records runtime events (`INPUT_RECEIVED`, `INTENT_PARSED`, `FACTS_EXTRACTED`, `STATE_TRANSITION`, `FACTS_OVERRIDDEN`, `ACTION_*`) and replays them deterministically to surface discrepancies.
+- **Async Action Queue & DLQ** — Decouples side effects (`CHECK_AVAILABILITY`, `CREATE_CALENDAR_EVENT`, `DISPATCH_CONFIRMATION`) into a background worker with retry tracking and dead-letter queue states *(external connectors are currently simulated)*.
+- **Boundary Validation & Auth** — Enforces Zod schemas, sliding-window rate limiting, idempotency keys (`request_id`), optimistic concurrency control (`version`), and constant-time admin API key checks on override/reset routes.
+- **Responsive Mobile-First Workspace** — Built with React 19 and Tailwind CSS v4, featuring a streamlined desktop layout and thumb-friendly mobile tab navigation for Chat, State, Facts, Activity, and Replay.
 
-## Current workflow
+---
 
-The booking workflow uses the following states:
+## Workflow State Machine
 
-idle │ ▼ awaiting_date │ ▼ awaiting_time │ ▼ awaiting_contact_information │ ▼ awaiting_confirmation │ ├── confirm ──► completed │ └── reject ──► idle
-The runtime may skip intermediate states when the required information is already available.
+```text
+idle
+  └── booking request / facts ──► evaluateMissingFields()
+                                      ├── missing date ───────► awaiting_date
+                                      ├── missing time ───────► awaiting_time
+                                      ├── missing name/phone ─► awaiting_contact_information
+                                      └── all facts ready ────► awaiting_confirmation
+                                                                    ├── confirm ──► completed
+                                                                    └── reject  ──► idle
+```
 
-For the complete implementation architecture, see [ARCHITECTURE.md](./ARCHITECTURE.md).
+See [ARCHITECTURE.md](./ARCHITECTURE.md) for system boundaries and invariants, and [ROADMAP.md](./ROADMAP.md) for known limitations and upcoming work.
 
-## Installation
+---
 
-Requires **Node.js 18** or later.
+## Quick Start
+
+### Prerequisites
+
+- **Node.js 20+** (or **Bun**)
+- Optional: a `GEMINI_API_KEY` (without one, the runtime runs in deterministic heuristic mode)
+
+### Local Setup
 
 ```bash
 git clone https://github.com/benneberg/intent-runtime.git
 cd intent-runtime
 npm install
-```
-Quick start
-Copy the example environment configuration:
-```
 cp .env.example .env
-```
-GEMINI_API_KEY is optional. Without it, the runtime uses deterministic heuristic parsing.
-Start the development server:
-```
 npm run dev
 ```
-Then open:
-http://localhost:3000
-API
-The runtime exposes a REST API.
-Health
-```
-GET /api/health
-GET /api/health/live
-GET /api/health/ready
-```
-Conversational sessions
-```
-POST /api/session/input
-```
-Example:
-```
-{
-  "session_id": "sess-default-1",
-  "text": "I'd like to book a table for 4 guests tomorrow at 7pm",
-  "request_id": "req-001"
-}
-```
-Administration and diagnostics
-```
-POST /api/session/facts/override
-POST /api/session/replay
-POST /api/session/reset
-GET  /api/db/stats?page=1&limit=50
-```
-Administrative operations are protected by the configured authorization mechanism.
-Configuration
-Configuration is provided through environment variables.
-Variable
-Required
-Description
-GEMINI_API_KEY
-No
-Gemini API key used for natural-language intent and fact extraction
-ADMIN_API_KEY
-No
-Authorization token for administrative session operations
-APP_URL
-No
-Application base URL; defaults to http://localhost:3000
-See .env.example for the available configuration.
-Development
-Command
-Description
-npm run dev
-Start the development server
-```
-npm test
-```
-Run the test suite
-```
-npm run test:watch
-```
-Run tests in watch mode
-```
-npm run lint
-```
-Run TypeScript type checking
-```
-npm run build
-```
-Build the frontend and production server
-```
-npm start
-```
-Start the production build
-```
-npm run clean
-```
-Remove build and coverage artifacts
-Project structure
-The main runtime boundaries are:
-File
-Responsibility
-server.ts
-HTTP/API application boundary
-src/services/stateMachine.ts
-Deterministic workflow logic
-src/services/validation.ts
-Request validation
-src/services/auth.ts
-Administrative authorization
-src/services/rateLimiter.ts
-Request throttling
-src/services/actionWorker.ts
-Asynchronous action processing
-src/store/persistence.ts
-Runtime persistence
-src/types.ts
-Shared runtime types
-src/App.tsx
-Browser application
-See ARCHITECTURE.md for how these components interact.
-Design principles
-	•	Deterministic state transitions — The workflow state is controlled by explicit runtime logic.
-	•	LLMs are not the authority — Language models can interpret conversational input and propose structured facts. They do not directly control workflow transitions.
-	•	State and side effects are separated — The runtime determines state synchronously and represents external work as asynchronous actions.
-	•	Runtime state is observable — Session events and diagnostics make workflow behavior inspectable and replayable.
-	•	Security belongs at the boundary — Untrusted API input is validated, and administrative operations are protected separately from normal conversational operations.
-Testing
-The test suite covers the main runtime boundaries:
-	•	tests/api.test.ts
-	•	tests/persistence.test.ts
-	•	tests/stateMachine.test.ts
-	•	tests/validation.test.ts
-Changes to workflow behavior should normally include corresponding state-machine tests.
-Contributing
-Contributions are welcome.
-See CONTRIBUTING.md and CODE_OF_CONDUCT.md before submitting changes.
-License
-Intent Runtime is licensed under the MIT License.
 
+Open [http://localhost:3000](http://localhost:3000).
+
+### Docker
+
+```bash
+docker build -t intent-runtime .
+docker run -p 3000:3000 -e ADMIN_API_KEY=change-me intent-runtime
+```
+
+> **Note:** In production (`NODE_ENV=production`), `ADMIN_API_KEY` must be set to enable `POST /api/session/reset` and `POST /api/session/facts/override`. Without it, those endpoints return `503 Service Unavailable`.
+
+---
+
+## Configuration
+
+| Variable | Required | Default | Description |
+| :--- | :---: | :--- | :--- |
+| `GEMINI_API_KEY` | No | — | Gemini API key for LLM intent and fact extraction. Falls back to heuristic mode when unset. |
+| `GEMINI_MODEL` | No | `gemini-2.5-flash` | Overrides the Gemini model ID used for parsing. |
+| `ADMIN_API_KEY` | Prod | — | Token required in `Authorization: Bearer <key>` or `X-Admin-Key` for override and reset endpoints. |
+| `APP_URL` | No | `http://localhost:3000` | Base URL where the runtime is hosted. |
+| `DEBUG` | No | `false` | Set to `true` to enable verbose `DEBUG` logs in production. |
+
+See [`.env.example`](./.env.example).
+
+---
+
+## API Reference
+
+### Health Probes
+
+| Method | Path | Description |
+| :--- | :--- | :--- |
+| `GET` | `/api/health` | Basic service status and uptime |
+| `GET` | `/api/health/live` | Liveness probe (PID, memory usage) |
+| `GET` | `/api/health/ready` | Readiness probe (store status, active runtime mode/model) |
+
+### Runtime & Session Operations
+
+| Method | Path | Auth | Description |
+| :--- | :--- | :---: | :--- |
+| `POST` | `/api/session/input` | Rate limited | Submit conversational text with optional `request_id` idempotency key |
+| `GET` | `/api/db/stats` | — | Fetch sessions, paginated events (`page`, `limit`, `session_id`), telemetry, and action queue |
+| `POST` | `/api/session/replay` | — | Replay a session's event stream through the state machine to detect discrepancies |
+| `POST` | `/api/session/facts/override` | Admin | Manually override booking facts with optional optimistic lock (`expected_version`) |
+| `POST` | `/api/session/reset` | Admin | Reset a session back to `idle` and clear its events and queued actions |
+
+**Example request:**
+
+```bash
+curl -X POST http://localhost:3000/api/session/input \
+  -H "Content-Type: application/json" \
+  -d '{
+    "session_id": "demo-session-1",
+    "text": "I would like to book a table for 4 guests tomorrow at 7pm",
+    "request_id": "req-001"
+  }'
+```
+
+---
+
+## Scripts
+
+| Command | Description |
+| :--- | :--- |
+| `npm run dev` | Start the Express + Vite development server on port 3000 |
+| `npm test` | Run the Vitest test suite once |
+| `npm run test:watch` | Run Vitest in watch mode |
+| `npm run lint` | Run TypeScript type checking (`tsc --noEmit`) |
+| `npm run build` | Build the React frontend (`dist/`) and server bundle (`dist/server.cjs`) |
+| `npm start` | Start the compiled production server |
+| `npm run clean` | Remove build and coverage artifacts |
+
+---
+
+## Project Structure
+
+```text
+├── server.ts                    # Express HTTP boundary, Gemini integration & Vite dev middleware
+├── src/
+│   ├── App.tsx                  # Responsive dashboard shell & state orchestration
+│   ├── types.ts                 # Shared domain types
+│   ├── components/              # Modular UI views (chat, state graph, facts, sessions, inspector, replay)
+│   ├── services/
+│   │   ├── stateMachine.ts      # Deterministic transitions, replies & heuristic parser
+│   │   ├── validation.ts        # Zod request and fact schemas
+│   │   ├── auth.ts              # Constant-time admin API key middleware
+│   │   ├── rateLimiter.ts       # Sliding-window IP rate limiter
+│   │   ├── actionWorker.ts      # Background action queue processor with retries & DLQ
+│   │   └── logger.ts            # Structured JSON logger
+│   └── store/
+│       └── persistence.ts       # Atomic JSON file store (data/runtime_store.json)
+├── tests/                       # Vitest unit, validation, persistence & flow tests
+├── Dockerfile                   # Multi-stage production container build
+├── ARCHITECTURE.md              # Implemented architecture & invariants
+└── ROADMAP.md                   # Known issues, hardening tasks & future roadmap
+```
+
+---
+
+## Documentation
+
+- [ARCHITECTURE.md](./ARCHITECTURE.md) — Current system boundaries, data flow, and architectural invariants.
+- [ROADMAP.md](./ROADMAP.md) — Prioritized bugs, security hardening, and planned features.
+- [CONTRIBUTING.md](./CONTRIBUTING.md) — Development workflow and PR guidelines.
+- [SECURITY.md](./SECURITY.md) — Vulnerability disclosure policy and security practices.
+- [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md) — Community standards.
+
+---
+
+## License
+
+MIT — see [LICENSE](./LICENSE).

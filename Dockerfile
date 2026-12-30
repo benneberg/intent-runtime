@@ -25,7 +25,21 @@ COPY src/ ./src/
 RUN npm run build
 
 # ---------------------------------------------------------
-# Stage 2: Production Runtime
+# Stage 2: Production Dependencies
+# ---------------------------------------------------------
+FROM node:20-alpine AS prod-deps
+
+WORKDIR /app
+
+COPY package.json bun.lock* package-lock.json* ./
+RUN if [ -f package-lock.json ]; then \
+      npm ci --omit=dev; \
+    else \
+      npm install --omit=dev --no-audit --no-fund; \
+    fi
+
+# ---------------------------------------------------------
+# Stage 3: Production Runtime
 # ---------------------------------------------------------
 FROM node:20-alpine AS runner
 
@@ -37,7 +51,8 @@ ENV PORT=3000
 # Create application directories and establish non-root permissions
 RUN mkdir -p /app/data && chown -R node:node /app
 
-# Copy compiled artifacts from builder stage
+# Copy production dependencies and compiled artifacts
+COPY --from=prod-deps --chown=node:node /app/node_modules ./node_modules
 COPY --from=builder --chown=node:node /app/dist ./dist
 COPY --from=builder --chown=node:node /app/package.json ./package.json
 

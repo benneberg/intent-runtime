@@ -9,8 +9,8 @@ interface RateLimitRecord {
 export function createRateLimiter(options: { windowMs: number; maxRequests: number }) {
   const tracker = new Map<string, RateLimitRecord>();
 
-  // Cleanup expired windows periodically
-  setInterval(() => {
+  // Cleanup expired windows periodically without keeping the event loop alive
+  const cleanupTimer = setInterval(() => {
     const now = Date.now();
     for (const [key, record] of tracker.entries()) {
       if (now > record.resetAt) {
@@ -18,6 +18,7 @@ export function createRateLimiter(options: { windowMs: number; maxRequests: numb
       }
     }
   }, 60000);
+  cleanupTimer.unref();
 
   return (req: Request, res: Response, next: NextFunction) => {
     // Determine client identifier

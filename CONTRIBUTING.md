@@ -21,7 +21,7 @@ All contributors are expected to adhere to our [Code of Conduct](./CODE_OF_CONDU
 
 1. **Clone the repository:**
    ```bash
-   git clone https://github.com/intent-runtime/intent-runtime.git
+   git clone https://github.com/benneberg/intent-runtime.git
    cd intent-runtime
    ```
 
@@ -68,7 +68,7 @@ Before submitting a pull request, verify that all quality checks pass locally:
 1. **Branch Naming:** Use clear branch names like `fix/concurrency-lock`, `feat/calendar-connector`, `docs/readme-update`.
 2. **Atomic Commits:** Keep commits logical and focused on a single change with descriptive commit messages.
 3. **Tests Required:** When introducing a new feature or fixing a bug, include corresponding unit or integration tests under `tests/`.
-4. **Deterministic Architecture:** Changes to state machine logic in `src/services/stateMachine.ts` must maintain strict deterministic node transitions and adhere to the guidelines in `MASTER_SPEC.md`.
+4. **Deterministic Architecture:** Changes to state machine logic in `src/services/stateMachine.ts` must maintain strict deterministic node transitions and adhere to the invariants in `ARCHITECTURE.md`.
 5. **No Breaking Changes Without Discussion:** Open an issue or RFC before proposing major architectural shifts.
 
 ---

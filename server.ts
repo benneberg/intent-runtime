@@ -2,7 +2,6 @@ import express, { Request, Response } from "express";
 import path from "path";
 import dotenv from "dotenv";
 import { GoogleGenAI, Type } from "@google/genai";
-import { createServer as createViteServer } from "vite";
 import {
   WorkflowState,
   BookingFacts,
@@ -43,7 +42,7 @@ app.use(express.json({ limit: "1mb" }));
 app.use((req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "SAMEORIGIN");
-  res.setHeader("X-XSS-Protection", "1; mode=block");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Admin-Key, X-Request-ID");
@@ -131,10 +130,15 @@ app.get("/api/health/live", (req: Request, res: Response) => {
 // 3. Readiness Probe (checks dependencies & store readiness)
 app.get("/api/health/ready", (req: Request, res: Response) => {
   const stats = store.getStats({ limit: 1 });
+  const geminiConfigured = Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== "MY_GEMINI_API_KEY");
+  const activeModel = geminiConfigured ? (process.env.GEMINI_MODEL || "gemini-2.5-flash") : "deterministic_rule_engine";
   res.json({
     status: "ready",
     store_ready: true,
-    gemini_client_configured: !!process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== "MY_GEMINI_API_KEY",
+    gemini_client_configured: geminiConfigured,
+    runtime_mode: geminiConfigured ? "llm" : "heuristic",
+    active_model: activeModel,
+    prompt_version: "v1.0.4-MVP",
     active_sessions: stats.sessions.length,
     timestamp: new Date().toISOString(),
   });
@@ -223,8 +227,10 @@ app.post("/api/session/input", conversationalRateLimiter, async (req: Request, r
 
   if (client) {
     try {
-      modelUsed = "gemini-3.5-flash";
+      modelUsed = process.env.GEMINI_MODEL || "gemini-2.5-flash";
       Logger.debug("Running analysis via Gemini model", { modelUsed, session_id });
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const todayWeekday = new Date().toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" });
       const systemInstruction = `
         You are the parser and fact reconciliation module of an Intent Runtime for an AI Booking Receptionist at a premium restaurant.
         Your job is to read user input and output a strict JSON structure containing the extracted intent, your confidence level, and facts.
@@ -238,7 +244,7 @@ app.post("/api/session/input", conversationalRateLimiter, async (req: Request, r
         - "OTHER": Ambiguous or default state.
 
         The facts you should extract are:
-        - "date": Date in YYYY-MM-DD format (if user says "tomorrow" or relative days, use relative to current local date: 2026-06-30).
+        - "date": Date in YYYY-MM-DD format (if user says "tomorrow" or relative days, use relative to current date: ${todayIso}).
         - "time": Time in 24-hour HH:MM format.
         - "party_size": Integer number of guests.
         - "name": Customer's name.
@@ -262,7 +268,7 @@ app.post("/api/session/input", conversationalRateLimiter, async (req: Request, r
 
       const response = await client.models.generateContent({
         model: modelUsed,
-        contents: `Current Date Context: 2026-06-30 (Tuesday)\nUser Input: "${text}"`,
+        contents: `Current Date Context: ${todayIso} (${todayWeekday})\nUser Input: "${text}"`,
         config: {
           systemInstruction,
           responseMimeType: "application/json",
@@ -315,8 +321,8 @@ app.post("/api/session/input", conversationalRateLimiter, async (req: Request, r
     intent = heuristic.intent;
     confidence = heuristic.confidence;
     extractedFacts = heuristic.facts;
-    inputTokens = 210;
-    outputTokens = 90;
+    inputTokens = 0;
+    outputTokens = 0;
   }
 
   const latency = Date.now() - startTime;
@@ -366,33 +372,23 @@ app.post("/api/session/input", conversationalRateLimiter, async (req: Request, r
     delete mergedFacts.party_size;
   }
 
-  // Update session atomically with version bump
+  // Step D: Evaluate State Machine Transitions Deterministically (single atomic update)
+  const oldState = session.current_state;
+  const nextState = computeNextState(oldState, intent, mergedFacts, extractedFacts);
+  const finalFacts = intent === "REJECT" ? {} : mergedFacts;
+
   store.updateSession(session_id, (s) => {
-    s.facts = mergedFacts;
+    s.facts = finalFacts;
+    s.current_state = intent === "REJECT" ? "idle" : nextState;
   });
 
   store.addEvent({
     event_id: store.generateUUID(),
     session_id,
     event_type: "FACTS_EXTRACTED",
-    payload: { newly_extracted: extractedFacts, merged_state: mergedFacts },
+    payload: { newly_extracted: extractedFacts, merged_state: finalFacts },
     created_at: new Date().toISOString(),
   });
-
-  // Step D: Evaluate State Machine Transitions Deterministically
-  const oldState = session.current_state;
-  const nextState = computeNextState(oldState, intent, mergedFacts, extractedFacts);
-
-  if (intent === "REJECT") {
-    store.updateSession(session_id, (s) => {
-      s.facts = {};
-      s.current_state = "idle";
-    });
-  } else {
-    store.updateSession(session_id, (s) => {
-      s.current_state = nextState;
-    });
-  }
 
   // Reload latest session
   session = store.getSession(session_id)!;
@@ -572,6 +568,7 @@ app.post("/api/session/replay", (req: Request, res: Response) => {
 
   let currentState: WorkflowState = "idle";
   let currentFacts: BookingFacts = {};
+  let historicalState: WorkflowState = "idle";
   const steps: any[] = [];
 
   const inputs = sessionEvents.filter((e) => e.event_type === "INPUT_RECEIVED");
@@ -589,14 +586,15 @@ app.post("/api/session/replay", (req: Request, res: Response) => {
     const factsEvent = turnEvents.find((e) => e.event_type === "FACTS_EXTRACTED");
     const intentEvent = turnEvents.find((e) => e.event_type === "INTENT_PARSED");
     const transitionEvent = turnEvents.find((e) => e.event_type === "STATE_TRANSITION");
+    const overrideEvents = turnEvents.filter((e) => e.event_type === "FACTS_OVERRIDDEN");
 
     const newlyExtracted = factsEvent?.payload?.newly_extracted || {};
     const historicalMerged = factsEvent?.payload?.merged_state || {};
-    const historicalNextState = transitionEvent?.payload?.to || currentState;
+    const historicalNextState = (transitionEvent?.payload?.to || historicalState) as WorkflowState;
     const intent = intentEvent?.payload?.intent || "OTHER";
 
     const simulatedOldState = currentState;
-    const simulatedFacts = { ...currentFacts, ...newlyExtracted };
+    const simulatedFacts = intent === "REJECT" ? {} : { ...currentFacts, ...newlyExtracted };
     const simulatedNextState = computeNextState(simulatedOldState, intent, simulatedFacts, newlyExtracted);
 
     const discrepancy = simulatedNextState !== historicalNextState;
@@ -615,6 +613,18 @@ app.post("/api/session/replay", (req: Request, res: Response) => {
 
     currentState = simulatedNextState;
     currentFacts = simulatedFacts;
+    historicalState = historicalNextState;
+
+    // Incorporate any manual overrides recorded after this turn before evaluating the next input
+    for (const ov of overrideEvents) {
+      if (ov.payload?.overridden_facts) {
+        currentFacts = { ...ov.payload.overridden_facts };
+      }
+      if (ov.payload?.state_transition?.to) {
+        currentState = ov.payload.state_transition.to as WorkflowState;
+        historicalState = ov.payload.state_transition.to as WorkflowState;
+      }
+    }
   });
 
   res.json({
@@ -633,6 +643,7 @@ let serverInstance: any = null;
 
 async function startServer() {
   if (process.env.NODE_ENV !== "production") {
+    const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: "spa",
