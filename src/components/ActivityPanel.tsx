@@ -164,7 +164,7 @@ export function ActivityPanel({ events, actions, telemetry, health }: ActivityPa
             <div className="px-4 py-10 text-center">
               <p className="text-sm font-medium text-slate-700">No background actions</p>
               <p className="mt-1 text-xs text-slate-500">
-                Complete a booking flow to queue availability, calendar, and confirmation jobs.
+                Complete the demo workflow to queue availability, calendar, and confirmation jobs.
               </p>
             </div>
           ) : (

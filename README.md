@@ -1,6 +1,6 @@
 # Intent Runtime
 
-> A deterministic state machine execution kernel, continuous fact reconciliation engine, and interactive monitoring dashboard for conversational AI receptionists.
+> A deterministic state machine execution kernel, continuous fact reconciliation engine, and interactive monitoring dashboard for conversational AI workflows.
 
 [![CI](https://github.com/benneberg/intent-runtime/actions/workflows/ci.yml/badge.svg)](https://github.com/benneberg/intent-runtime/actions/workflows/ci.yml)
 [![Docker Build](https://github.com/benneberg/intent-runtime/actions/workflows/docker.yml/badge.svg)](https://github.com/benneberg/intent-runtime/actions/workflows/docker.yml)
@@ -13,7 +13,9 @@
 
 ---
 
-**Intent Runtime** turns natural-language booking requests into structured facts, advances an explicit state machine, persists session state and events, and queues asynchronous side effects.
+**Intent Runtime** turns natural-language input into structured facts, reconciles them against session state, advances an explicit deterministic state machine, persists an auditable event ledger, and queues asynchronous side effects.
+
+> **Note:** This repository ships with a **table-booking AI receptionist** as its single **reference demo workflow** to exercise the runtime end-to-end. The goal is the execution kernel itself—not a restaurant booking product.
 
 Its core invariant:
 
@@ -23,17 +25,19 @@ Its core invariant:
 
 ## Key Features
 
-- **Deterministic State Machine** — Advances sessions through explicit states (`idle` → `awaiting_date` → `awaiting_time` → `awaiting_contact_information` → `awaiting_confirmation` → `completed`), skipping steps whenever required facts are already present.
-- **Fact Extraction & Reconciliation** — Merges newly extracted booking details (`date`, `time`, `party_size`, `name`, `phone`) with existing session facts and rejects invalid values (`party_size <= 0`).
+- **Deterministic State Machine** — Advances sessions through explicit states, skipping steps whenever required facts are already reconciled.
+- **Fact Extraction & Reconciliation** — Merges newly extracted facts with existing session state, enforces schema bounds, and rejects invalid values (`party_size <= 0`).
 - **LLM with Heuristic Fallback** — Uses the Gemini API (`@google/genai`) when `GEMINI_API_KEY` is configured and falls back cleanly to a deterministic rule-based parser when offline or unconfigured.
 - **Event Ledger & Replay Audit** — Records runtime events (`INPUT_RECEIVED`, `INTENT_PARSED`, `FACTS_EXTRACTED`, `STATE_TRANSITION`, `FACTS_OVERRIDDEN`, `ACTION_*`) and replays them deterministically to surface discrepancies.
 - **Async Action Queue & DLQ** — Decouples side effects (`CHECK_AVAILABILITY`, `CREATE_CALENDAR_EVENT`, `DISPATCH_CONFIRMATION`) into a background worker with retry tracking and dead-letter queue states *(external connectors are currently simulated)*.
 - **Boundary Validation & Auth** — Enforces Zod schemas, sliding-window rate limiting, idempotency keys (`request_id`), optimistic concurrency control (`version`), and constant-time admin API key checks on override/reset routes.
-- **Responsive Mobile-First Workspace** — Built with React 19 and Tailwind CSS v4, featuring a streamlined desktop layout and thumb-friendly mobile tab navigation for Chat, State, Facts, Activity, and Replay.
+- **Interactive Monitoring Workspace** — Built with React 19 and Tailwind CSS v4, featuring a streamlined desktop layout and mobile bottom-tab navigation across **Chat**, **State**, **Activity**, and **Replay**.
 
 ---
 
-## Workflow State Machine
+## Reference Demo Workflow (`table_booking`)
+
+The kernel currently exercises a single bundled demo workflow—a restaurant table-booking receptionist—with the following states and fact schema (`date`, `time`, `party_size`, `name`, `phone`):
 
 ```text
 idle

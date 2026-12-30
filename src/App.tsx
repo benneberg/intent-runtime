@@ -55,7 +55,7 @@ function createGreetingMessage(): ChatMessage {
   return {
     id: makeId(),
     sender: "bot",
-    text: "Hi, I am your virtual booking host. Would you like to make a table reservation today?",
+    text: "Intent Runtime playground ready (demo workflow: table_booking). Try saying: \"Book a table for 4 tomorrow at 7pm\" to watch facts reconcile and states transition.",
     timestamp: nowLabel(),
   };
 }
@@ -356,7 +356,7 @@ export default function App() {
 
       if (res.status === 401) {
         setShowAdminModal(true);
-        return { ok: false, error: "Admin API key required to edit booking details." };
+        return { ok: false, error: "Admin API key required to override reconciled facts." };
       }
 
       if (res.status === 409) {
@@ -378,10 +378,10 @@ export default function App() {
       appendMessage(activeSessionId, {
         id: makeId(),
         sender: "system",
-        text: "Booking details updated manually and workflow state re-evaluated.",
+        text: "Reconciled facts overridden manually and workflow state re-evaluated.",
         timestamp: nowLabel(),
       });
-      showToast("success", "Booking details updated.");
+      showToast("success", "Reconciled facts updated.");
       return { ok: true };
     } catch {
       return { ok: false, error: "Network error while saving changes." };
@@ -455,14 +455,14 @@ export default function App() {
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <span className="truncate font-display text-sm font-semibold text-slate-900 sm:text-base">
-                    {activeSession.facts?.name || "Booking Session"}
+                    {activeSession.facts?.name || "Runtime Session"}
                   </span>
                   <span className="hidden whitespace-nowrap font-mono text-xs text-slate-400 sm:inline">
                     {formatShortId(activeSession.session_id)}
                   </span>
                 </div>
                 <p className="truncate text-[11px] text-slate-500">
-                  {formatStateLabel(activeSession.current_state)}
+                  {formatStateLabel(activeSession.current_state)} · table_booking demo
                   {health?.active_model ? ` · ${health.runtime_mode === "llm" ? "Gemini LLM" : "Heuristic"}` : ""}
                 </p>
               </div>
@@ -543,7 +543,7 @@ export default function App() {
                 aria-label="Inspector sections"
               >
                 {[
-                  { id: "booking" as const, label: "Booking", icon: CalendarCheck2 },
+                  { id: "booking" as const, label: "State", icon: CalendarCheck2 },
                   { id: "activity" as const, label: "Activity", icon: Activity },
                   { id: "replay" as const, label: "Replay", icon: History },
                 ].map(({ id, label, icon: Icon }) => {
@@ -620,7 +620,7 @@ export default function App() {
         <div className="grid h-16 grid-cols-4 items-center">
           {[
             { id: "chat" as const, label: "Chat", icon: MessageSquare },
-            { id: "booking" as const, label: "Booking", icon: CalendarCheck2 },
+            { id: "booking" as const, label: "State", icon: CalendarCheck2 },
             { id: "activity" as const, label: "Activity", icon: Activity },
             { id: "replay" as const, label: "Replay", icon: History },
           ].map(({ id, label, icon: Icon }) => {

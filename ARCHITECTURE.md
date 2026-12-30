@@ -2,9 +2,9 @@
 
 ## 1. Purpose
 
-Intent Runtime is a deterministic execution runtime for conversational booking workflows.
+Intent Runtime is a deterministic execution kernel for conversational AI workflows. It currently bundles a single reference demo workflow (`table_booking`, an AI receptionist) to exercise the full runtime pipeline.
 
-It accepts conversational input, extracts booking information, reconciles that information with the current session, evaluates a deterministic workflow state, persists the resulting session and event data, and dispatches asynchronous actions through a background worker.
+It accepts conversational input, extracts structured facts, reconciles those facts with the current session, evaluates a deterministic workflow state, persists the resulting session and event data, and dispatches asynchronous actions through a background worker.
 
 The central architectural boundary is:
 
@@ -106,9 +106,9 @@ Extracted booking facts: `date`, `time`, `party_size`, `name`, `phone`.
 
 ---
 
-## 4. Booking Facts and Session State
+## 4. Session Facts and State (Reference Demo: `table_booking`)
 
-A `RuntimeSession` separates known data (`facts`) from workflow progress (`current_state`), with an optimistic concurrency `version` integer:
+A `RuntimeSession` separates known data (`facts`) from workflow progress (`current_state`), with an optimistic concurrency `version` integer. In the bundled `table_booking` reference demo:
 
 - **Facts** describe what is known about the booking (`date`, `time`, `party_size`, `name`, `phone`).
 - **State** describes what the workflow requires next (`idle`, `awaiting_date`, `awaiting_time`, `awaiting_contact_information`, `awaiting_confirmation`, `completed`).

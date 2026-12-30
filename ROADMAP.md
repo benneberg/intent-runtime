@@ -2,6 +2,8 @@
 
 This document tracks known bugs, incomplete areas, security hardening tasks, and planned product improvements for **Intent Runtime**. It replaces the legacy `TODO.md` and incorporates all previously uncompleted backlog items alongside findings from the latest codebase audit.
 
+> **Scope Guardrail:** **Intent Runtime** is a domain-agnostic execution kernel—deterministic state machine, fact reconciliation engine, event ledger/replay, and monitoring dashboard. The restaurant table-booking receptionist is a **reference demo workflow** only. Do not add extra hardcoded demo domains or restaurant-specific SaaS features before extracting the declarative workflow definition schema (see P5).
+
 ---
 
 ## Priority Overview

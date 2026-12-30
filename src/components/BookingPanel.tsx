@@ -80,7 +80,7 @@ export function BookingPanel({ session, lastIntent, onSaveOverride }: BookingPan
           <div>
             <h2 className="text-sm font-semibold text-slate-900">Workflow State</h2>
             <p className="mt-0.5 text-xs text-slate-500">
-              {STEPS[currentIdx]?.hint}
+              {STEPS[currentIdx]?.hint} · <span className="font-mono">table_booking</span> demo
             </p>
           </div>
           <span className="whitespace-nowrap font-mono text-xs font-medium text-teal-700">
@@ -141,9 +141,9 @@ export function BookingPanel({ session, lastIntent, onSaveOverride }: BookingPan
       <section className="rounded-2xl border border-slate-200/80 bg-white p-5">
         <div className="mb-4 flex items-center justify-between gap-3">
           <div>
-            <h2 className="text-sm font-semibold text-slate-900">Booking Details</h2>
+            <h2 className="text-sm font-semibold text-slate-900">Reconciled Facts</h2>
             <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
-              {filledCount} of 5 fields filled · rev {session.version}
+              {filledCount} of 5 schema fields · rev {session.version}
             </p>
           </div>
 

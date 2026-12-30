@@ -148,7 +148,7 @@ function SessionsListContent({
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
                         <span className="truncate text-sm font-medium">
-                          {sess.facts?.name || "New booking"}
+                          {sess.facts?.name || "Runtime session"}
                         </span>
                         <span
                           className={`shrink-0 text-[11px] font-medium ${

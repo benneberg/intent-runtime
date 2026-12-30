@@ -150,7 +150,7 @@ export function ChatPanel({
                 {isUser ? msg.text : renderFormattedText(msg.text)}
               </div>
               <span className="mt-1 px-1 font-mono text-[10px] text-slate-400 tabular-nums">
-                {isUser ? "You" : "Receptionist"} · {msg.timestamp}
+                {isUser ? "Input" : "Runtime (demo)"} · {msg.timestamp}
               </span>
             </div>
           );
@@ -200,7 +200,7 @@ export function ChatPanel({
             type="text"
             value={inputValue}
             onChange={(e) => onInputChange(e.target.value)}
-            placeholder="Message the receptionist (e.g., table for 4 tomorrow at 7pm)…"
+            placeholder="Test input on the table_booking demo (e.g., table for 4 tomorrow at 7pm)…"
             disabled={isSending}
             aria-label="Message input"
             className="min-h-[46px] flex-1 rounded-xl border border-slate-200 bg-slate-50 px-4 text-sm text-slate-900 transition-colors placeholder:text-slate-400 focus:border-teal-700 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-700/15 disabled:opacity-60"
